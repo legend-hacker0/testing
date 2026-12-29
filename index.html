@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VisionGuard · Real-Time Human &amp; Object Detection</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#0a0f1c; --panel:#121a2b; --panel2:#18223a; --line:#24304a;
+    --text:#e8eefc; --muted:#8b98b4; --accent:#3ea6ff; --human:#2ee6a6;
+    --object:#ffb454; --danger:#ff5d73;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:radial-gradient(1200px 600px at 50% -10%,#152442,var(--bg));color:var(--text);
+       font:13px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;overflow:hidden}
+  .app{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);gap:12px;padding:12px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:10px}
+  .logo{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:19px;
+        background:linear-gradient(135deg,var(--accent),#7b5cff)}
+  h1{font-size:17px;letter-spacing:.2px}
+  .sub{color:var(--muted);font-size:12px}
+  .pills{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .pill{display:flex;align-items:center;gap:7px;padding:5px 11px;border:1px solid var(--line);
+        border-radius:99px;background:var(--panel);font-size:12px;white-space:nowrap}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .dot.on{background:var(--human);box-shadow:0 0 8px var(--human)}
+  .dot.wait{background:var(--object);animation:pulse 1s infinite}
+  .dot.err{background:var(--danger)}
+  @keyframes pulse{50%{opacity:.3}}
+  #clock{font-variant-numeric:tabular-nums}
+
+  main{display:grid;grid-template-columns:260px minmax(0,1fr) 280px;gap:12px;min-height:0}
+  .col{display:flex;flex-direction:column;gap:12px;min-height:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;min-height:0}
+  .card h2{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);margin-bottom:8px}
+  .grow{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  .scroll{flex:1;overflow-y:auto;min-height:0;scrollbar-width:thin}
+
+  dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px}
+  dt{color:var(--muted)}
+  dd{text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .stage{flex:1;position:relative;background:#04070e;border:1px solid var(--line);border-radius:14px;
+         overflow:hidden;min-height:0}
+  video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  video.mirror{transform:scaleX(-1)}
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+           justify-content:center;gap:10px;text-align:center;padding:24px;background:#04070eee}
+  .overlay .big{font-size:40px}
+  .overlay p{color:var(--muted);max-width:440px}
+  .hidden{display:none!important}
+  .badge{position:absolute;left:10px;top:10px;padding:3px 9px;border-radius:6px;background:#000a;
+         font-size:11px;font-weight:700;letter-spacing:1px}
+
+  .controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  button,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);
+         border-radius:9px;padding:7px 12px;cursor:pointer;transition:.15s}
+  button:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--accent)}
+  button:disabled,select:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#04111f;font-weight:600}
+  button.stop{background:var(--danger);border-color:var(--danger);color:#1d0308;font-weight:600}
+  button.active{border-color:var(--human);color:var(--human)}
+  .field{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px}
+  select{max-width:190px;padding:6px 8px}
+  input[type=range]{width:100px;accent-color:var(--accent)}
+  .spacer{flex:1}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .stat{background:var(--panel2);border-radius:10px;padding:8px 10px}
+  .stat b{display:block;font-size:24px;line-height:1.15;font-variant-numeric:tabular-nums}
+  .stat span{color:var(--muted);font-size:11px}
+  #nHumans{color:var(--human)} #nObjects{color:var(--object)}
+
+  .item{margin-bottom:8px}
+  .item .row{display:flex;justify-content:space-between;text-transform:capitalize}
+  .bar{height:4px;background:var(--panel2);border-radius:4px;overflow:hidden;margin-top:3px}
+  .bar i{display:block;height:100%;background:var(--object)}
+  .item.human .bar i{background:var(--human)}
+  .empty{color:var(--muted)}
+  .log{font-size:12px;color:var(--muted)}
+  .log div{padding:2px 0;border-bottom:1px solid #ffffff0a}
+  .logcard{height:28%;flex:none}
+
+  /* Shorter desktop screens */
+  @media (max-height:760px){
+    body{font-size:12px}
+    .app{gap:8px;padding:8px}
+    main,.col{gap:8px}
+    .card{padding:9px}
+    dl{gap:1px 8px}
+    .stat b{font-size:19px}
+    .stat{padding:5px 9px}
+  }
+  /* Narrow windows: stack and allow scrolling so nothing is cut off */
+  @media (max-width:1000px){
+    body{overflow:auto}
+    .app{height:auto}
+    main{grid-template-columns:1fr}
+    .stage{flex:none;aspect-ratio:4/3}
+    .grow{max-height:320px}
+    .logcard{height:160px}
+    .center{order:-1}
+  }
+</style>
+
+<!--
+  Detection engine (MediaPipe Tasks Vision). It runs in a background Web Worker, so the
+  interface stays smooth during inference and its WebAssembly globals never collide
+  with the Python runtime's.
+-->
+<script type="text/plain" id="workerSource">
+  import { FilesetResolver, ObjectDetector }
+    from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs";
+  const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
+  let fileset, detector;
+
+  async function handle(msg) {
+    if (msg.type === "load") {
+      fileset = await FilesetResolver.forVisionTasks(WASM, true);
+      detector = await ObjectDetector.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: msg.model, delegate: msg.delegate },
+        runningMode: "VIDEO",
+        scoreThreshold: msg.threshold,
+        maxResults: 25
+      });
+    } else if (msg.type === "threshold") {
+      await detector?.setOptions({ scoreThreshold: msg.threshold });
+    } else if (msg.type === "detect") {
+      try {
+        const start = performance.now();
+        const result = detector.detectForVideo(msg.frame, msg.time);
+        return {
+          ms: performance.now() - start,
+          items: result.detections.map(d => [
+            d.categories[0].categoryName, d.categories[0].score,
+            d.boundingBox.originX, d.boundingBox.originY,
+            d.boundingBox.width, d.boundingBox.height
+          ])
+        };
+      } finally {
+        msg.frame.close();
+      }
+    }
+  }
+
+  // Handle one message at a time, in order
+  let queue = Promise.resolve();
+  onmessage = ({ data }) => {
+    queue = queue.then(async () => {
+      try {
+        postMessage({ id: data.id, value: await handle(data) });
+      } catch (error) {
+        postMessage({ id: data.id, error: String(error) });
+      }
+    });
+  };
+</script>
+<script>
+  // Small promise-based bridge that the Python code calls
+  window.engine = (function () {
+    const pending = new Map();
+    let worker = null, nextId = 0;
+
+    function failAll(reason) {
+      pending.forEach(p => p.reject(new Error(reason)));
+      pending.clear();
+      worker = null;
+    }
+    function start() {
+      const source = document.getElementById("workerSource").textContent;
+      // A page opened by double-click (file://) cannot start a module worker from a Blob
+      const url = location.protocol === "file:"
+        ? "data:text/javascript;charset=utf-8," + encodeURIComponent(source)
+        : URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+      worker = new Worker(url, { type: "module" });
+      worker.onmessage = ({ data }) => {
+        const p = pending.get(data.id);
+        if (!p) return;
+        pending.delete(data.id);
+        data.error ? p.reject(new Error(data.error)) : p.resolve(data.value);
+      };
+      worker.onerror = () => failAll("The detection engine could not be loaded");
+    }
+    function call(message, transfer = []) {
+      if (!worker) start();
+      return new Promise((resolve, reject) => {
+        const id = ++nextId;
+        pending.set(id, { resolve, reject });
+        worker.postMessage({ ...message, id }, transfer);
+      });
+    }
+    return {
+      // Every model gets a fresh worker: MediaPipe cannot re-initialise its module loader
+      load(model, delegate, threshold) {
+        if (worker) {
+          worker.terminate();
+          failAll("Model changed");
+        }
+        return call({ type: "load", model, delegate, threshold });
+      },
+      setThreshold: threshold => call({ type: "threshold", threshold }),
+      async detect(video, time) {
+        const frame = await createImageBitmap(video);
+        return call({ type: "detect", frame, time }, [frame]);
+      }
+    };
+  })();
+</script>
+<!-- PyScript: runs the Python below in the browser -->
+<script type="module" src="https://cdn.jsdelivr.net/npm/@pyscript/core@0.7.31/dist/core.js"></script>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">👁</div>
+      <div>
+        <h1>VisionGuard AI</h1>
+        <div class="sub">Real-time human &amp; object detection · runs entirely on this computer</div>
+      </div>
+    </div>
+    <div class="pills">
+      <div class="pill"><i class="dot" id="camDot"></i><span id="camState">Camera off</span></div>
+      <div class="pill"><i class="dot wait" id="aiDot"></i><span id="aiState">Starting Python…</span></div>
+      <div class="pill" id="clock">--:--:--</div>
+    </div>
+  </header>
+
+  <main>
+    <aside class="col">
+      <section class="card">
+        <h2>System</h2>
+        <dl>
+          <dt>OS</dt><dd id="sOs">–</dd>
+          <dt>Browser</dt><dd id="sBrowser">–</dd>
+          <dt>CPU threads</dt><dd id="sCpu">–</dd>
+          <dt>Memory</dt><dd id="sRam">–</dd>
+          <dt>GPU</dt><dd id="sGpu">–</dd>
+          <dt>Screen</dt><dd id="sScreen">–</dd>
+          <dt>Window</dt><dd id="sWindow">–</dd>
+          <dt>Network</dt><dd id="sNet">–</dd>
+          <dt>Battery</dt><dd id="sBattery">–</dd>
+          <dt>JS heap</dt><dd id="sHeap">–</dd>
+        </dl>
+      </section>
+      <section class="card">
+        <h2>Camera</h2>
+        <dl>
+          <dt>Device</dt><dd id="cName">–</dd>
+          <dt>Resolution</dt><dd id="cRes">–</dd>
+          <dt>Frame rate</dt><dd id="cFps">–</dd>
+          <dt>Uptime</dt><dd id="cUp">–</dd>
+        </dl>
+      </section>
+      <section class="card">
+        <h2>AI model</h2>
+        <dl>
+          <dt>Network</dt><dd id="mName">–</dd>
+          <dt>Runs on</dt><dd id="mDevice">–</dd>
+          <dt>Classes</dt><dd>80 (COCO)</dd>
+        </dl>
+      </section>
+    </aside>
+
+    <div class="col center">
+      <div class="stage">
+        <video id="video" class="mirror" autoplay muted playsinline></video>
+        <canvas id="canvas"></canvas>
+        <div class="badge hidden" id="badge"></div>
+        <div class="overlay" id="overlay">
+          <div class="big">📷</div>
+          <h3 id="ovTitle">Loading…</h3>
+          <p id="ovText">Downloading the Python runtime and AI model. An internet connection is needed.</p>
+        </div>
+      </div>
+      <div class="card controls">
+        <button class="primary" id="btnCam" disabled>▶ Start camera</button>
+        <button class="active" id="btnDetect" aria-pressed="true" disabled>Detection: On</button>
+        <button id="btnShot" disabled>Snapshot</button>
+        <button class="active" id="btnMirror" aria-pressed="true">Mirror</button>
+        <span class="spacer"></span>
+        <label class="field">Camera <select id="selCam"><option value="">Default</option></select></label>
+        <label class="field">Model
+          <select id="selModel" disabled>
+            <option value="accurate">Accurate</option>
+            <option value="fast">Fast</option>
+          </select>
+        </label>
+        <label class="field">Min. confidence
+          <input type="range" id="conf" min="20" max="90" step="5" value="40">
+          <b id="confVal">40%</b>
+        </label>
+      </div>
+    </div>
+
+    <aside class="col">
+      <section class="card">
+        <h2>Live results</h2>
+        <div class="stats">
+          <div class="stat"><b id="nHumans">0</b><span>Humans</span></div>
+          <div class="stat"><b id="nObjects">0</b><span>Other objects</span></div>
+          <div class="stat"><b id="nFps">0</b><span>Detections / sec</span></div>
+          <div class="stat"><b id="nMs">0</b><span>Inference (ms)</span></div>
+        </div>
+      </section>
+      <section class="card grow">
+        <h2>In view now</h2>
+        <div class="scroll" id="list"><div class="empty">Nothing detected yet.</div></div>
+      </section>
+      <section class="card grow logcard">
+        <h2>Activity log</h2>
+        <div class="scroll log" id="log"></div>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<!-- Shown only if Python itself cannot load -->
+<script>
+  setTimeout(function () {
+    if (!window.appReady) {
+      document.getElementById("ovTitle").textContent = "Still loading…";
+      document.getElementById("ovText").textContent =
+        "If this does not finish, check your internet connection, allow cdn.jsdelivr.net, then reload.";
+    }
+  }, 20000);
+</script>
+
+<script type="mpy">
+import asyncio
+from pyscript import window, document
+from pyscript.ffi import create_proxy, to_js
+
+MODEL_BASE = "https://storage.googleapis.com/mediapipe-models/object_detector/"
+MODELS = {
+    "accurate": ("EfficientDet-Lite2", MODEL_BASE + "efficientdet_lite2/float16/latest/efficientdet_lite2.tflite"),
+    "fast": ("EfficientDet-Lite0", MODEL_BASE + "efficientdet_lite0/float16/latest/efficientdet_lite0.tflite"),
+}
+
+
+def el(element_id):
+    return document.getElementById(element_id)
+
+
+def text(element_id, value):
+    el(element_id).textContent = str(value)
+
+
+def has(obj, name):
+    """True when a browser object supports a property."""
+    return window.Reflect.has(obj, name)
+
+
+video = el("video")
+canvas = el("canvas")
+ctx = canvas.getContext("2d")
+
+
+class State:
+    stream = None
+    ready = False        # True once a model is loaded in the worker
+    busy = False         # True while a frame is being analysed
+    detecting = True
+    mirror = True
+    threshold = 0.40
+    device = "GPU"
+    model = "accurate"
+    session = 0          # changes on every start/stop, so stale requests are ignored
+    starting = False
+    loading = False
+    started_at = 0
+    last_frame = -1
+    next_run = 0
+    frames = 0
+    avg_ms = 0
+    last_panel = 0
+    seen = {}            # label -> time last seen, used by the activity log
+
+
+S = State()
+
+
+# ---------- UI helpers ----------
+def set_status(prefix, state, message):
+    el(prefix + "Dot").className = "dot " + state
+    text(prefix + "State", message)
+
+
+def show_overlay(title, message):
+    text("ovTitle", title)
+    text("ovText", message)
+    el("overlay").classList.remove("hidden")
+
+
+def hide_overlay():
+    el("overlay").classList.add("hidden")
+
+
+def log(message):
+    row = document.createElement("div")
+    row.textContent = window.Date.new().toLocaleTimeString() + "  " + message
+    box = el("log")
+    box.prepend(row)
+    while box.childElementCount > 40:
+        box.lastElementChild.remove()
+
+
+def refresh_controls():
+    on = S.stream is not None
+    button = el("btnCam")
+    button.disabled = S.starting
+    button.textContent = "■ Stop camera" if on else "▶ Start camera"
+    button.className = "stop" if on else "primary"
+    el("btnDetect").disabled = not S.ready
+    el("btnShot").disabled = not on
+    el("selModel").disabled = S.loading
+    if S.loading:
+        set_status("ai", "wait", "Loading model…")
+    elif not S.ready:
+        set_status("ai", "err", "Model unavailable")
+    elif not S.detecting:
+        set_status("ai", "", "Detection paused")
+    elif on:
+        set_status("ai", "on", "Detecting")
+    else:
+        set_status("ai", "on", "Model ready")
+
+
+def clear_results():
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    for element_id in ("nHumans", "nObjects", "nFps", "nMs"):
+        text(element_id, 0)
+    el("list").innerHTML = '<div class="empty">Nothing detected yet.</div>'
+    el("badge").classList.add("hidden")
+    S.frames = 0
+    S.seen = {}
+
+
+# ---------- Model ----------
+async def load_model(model_key):
+    S.loading = True
+    S.ready = False
+    refresh_controls()
+    clear_results()
+    try:
+        url = MODELS[model_key][1]
+        try:
+            await window.engine.load(url, S.device, S.threshold)
+        except Exception as error:
+            if S.device != "GPU":
+                raise error
+            print("GPU unavailable, using CPU:", error)
+            S.device = "CPU"
+            await window.engine.load(url, "CPU", S.threshold)
+        S.ready = True
+        S.model = model_key
+        S.avg_ms = 0
+        el("selModel").value = model_key
+        text("mName", MODELS[model_key][0])
+        text("mDevice", "GPU (WebGL)" if S.device == "GPU" else "CPU (WebAssembly)")
+        log("Model loaded: " + MODELS[model_key][0])
+    except Exception as error:
+        print("Model load failed:", error)
+        log("Model failed to load")
+        show_overlay("AI model could not be loaded",
+                     "Check your internet connection (cdn.jsdelivr.net and storage.googleapis.com), then reload the page.")
+    S.loading = False
+    refresh_controls()
+    if S.ready:
+        if S.stream:
+            hide_overlay()
+        elif el("camDot").className != "dot err":
+            show_overlay("Ready", "Press Start camera and allow access. Video never leaves this computer.")
+
+
+# ---------- Camera ----------
+CAMERA_ERRORS = {
+    "NotAllowedError": "Permission was denied. Allow the camera from the address bar (and in your OS privacy settings), then try again.",
+    "NotFoundError": "No camera was found. Connect one and try again.",
+    "NotReadableError": "The camera is busy. Close other apps using it (Zoom, Teams…) and try again.",
+    "OverconstrainedError": "The selected camera is not available. Choose another one.",
+}
+
+
+async def start_camera():
+    if S.starting:
+        return
+    media = window.navigator.mediaDevices
+    if not window.isSecureContext or not media:
+        show_overlay("Camera not available here",
+                     "Run 'python -m http.server 8000' in this folder and open http://localhost:8000")
+        return
+    S.starting = True
+    S.session += 1
+    session = S.session
+    refresh_controls()
+    set_status("cam", "wait", "Requesting camera…")
+    wanted = {"width": {"ideal": 1280}, "height": {"ideal": 720}}
+    if el("selCam").value:
+        wanted["deviceId"] = {"exact": el("selCam").value}
+    try:
+        stream = await media.getUserMedia(to_js({"video": wanted, "audio": False}))
+        if session != S.session:          # cancelled while waiting
+            for track in stream.getTracks():
+                track.stop()
+            return
+        S.stream = stream
+        video.srcObject = stream
+        await video.play()
+        track = stream.getVideoTracks()[0]
+        track.onended = on_track_ended
+        settings = track.getSettings()
+        text("cName", track.label or "Camera")
+        el("cName").title = track.label
+        fps = settings.frameRate
+        text("cFps", "{} fps".format(round(fps)) if fps else "–")
+        S.started_at = window.Date.now()
+        S.last_frame = -1
+        S.next_run = 0
+        set_status("cam", "on", "Camera live")
+        hide_overlay()
+        log("Camera started")
+        await list_cameras(settings.deviceId)
+    except Exception as error:
+        message = str(error)
+        print("Camera error:", message)
+        stop_camera(False)
+        friendly = "The camera could not be started: " + message
+        for name in CAMERA_ERRORS:
+            if name in message:
+                friendly = CAMERA_ERRORS[name]
+        set_status("cam", "err", "Camera error")
+        show_overlay("Camera problem", friendly)
+        log("Camera error")
+    finally:
+        S.starting = False
+        refresh_controls()
+
+
+def stop_camera(announce=True):
+    S.session += 1
+    if S.stream:
+        for track in S.stream.getTracks():
+            track.onended = None
+            track.stop()
+    S.stream = None
+    video.srcObject = None
+    clear_results()
+    for element_id in ("cName", "cRes", "cFps", "cUp"):
+        text(element_id, "–")
+    set_status("cam", "", "Camera off")
+    if announce:
+        show_overlay("Camera stopped", "Press Start camera to resume.")
+        log("Camera stopped")
+    refresh_controls()
+
+
+def track_ended(event=None):
+    stop_camera(False)
+    set_status("cam", "err", "Camera disconnected")
+    show_overlay("Camera disconnected", "Reconnect the camera and press Start camera.")
+
+
+on_track_ended = create_proxy(track_ended)
+
+
+async def list_cameras(current_id):
+    devices = await window.navigator.mediaDevices.enumerateDevices()
+    select = el("selCam")
+    select.innerHTML = ""
+    number = 0
+    for device in devices:
+        if device.kind != "videoinput":
+            continue
+        number += 1
+        option = document.createElement("option")
+        option.value = device.deviceId
+        option.textContent = device.label or "Camera {}".format(number)
+        select.appendChild(option)
+    if current_id:
+        select.value = current_id
+
+
+# ---------- Detection loop ----------
+def draw(found):
+    width, height = canvas.width, canvas.height
+    ctx.clearRect(0, 0, width, height)
+    # Canvas pixels per screen pixel, so lines and labels look the same at any resolution
+    scale = max(width / (canvas.clientWidth or width), height / (canvas.clientHeight or height))
+    font_size = 13 * scale
+    ctx.font = "600 {}px Segoe UI, sans-serif".format(round(font_size))
+    ctx.textBaseline = "middle"
+    for label, score, x, y, w, h in found:
+        if S.mirror:
+            x = width - x - w
+        color = "#2ee6a6" if label == "person" else "#ffb454"
+        ctx.strokeStyle = color
+        ctx.lineWidth = 2.5 * scale
+        ctx.strokeRect(x, y, w, h)
+        name = "Human" if label == "person" else label[0].upper() + label[1:]
+        caption = "{} {}%".format(name, round(score * 100))
+        tag_w = ctx.measureText(caption).width + 12 * scale
+        tag_h = font_size * 1.6
+        tag_x = min(max(x, 0), width - tag_w)
+        tag_y = y - tag_h if y >= tag_h else max(y, 0)
+        ctx.fillStyle = color
+        ctx.fillRect(tag_x, tag_y, tag_w, tag_h)
+        ctx.fillStyle = "#04111f"
+        ctx.fillText(caption, tag_x + 6 * scale, tag_y + tag_h / 2)
+
+
+def update_panel(found, now):
+    groups = {}
+    for item in found:
+        label, score = item[0], item[1]
+        count, best = groups.get(label, (0, 0))
+        groups[label] = (count + 1, max(best, score))
+
+    humans = groups.get("person", (0, 0))[0]
+    text("nHumans", humans)
+    text("nObjects", len(found) - humans)
+    text("nMs", round(S.avg_ms))
+
+    box = el("list")
+    box.innerHTML = ""
+    if not groups:
+        box.innerHTML = '<div class="empty">Nothing above the confidence threshold.</div>'
+    for label in sorted(groups, key=lambda k: (k != "person", -groups[k][1])):
+        count, best = groups[label]
+        item = document.createElement("div")
+        item.className = "item human" if label == "person" else "item"
+        row = document.createElement("div")
+        row.className = "row"
+        for value in (("human" if label == "person" else label) + (" × {}".format(count) if count > 1 else ""),
+                      "{}%".format(round(best * 100))):
+            span = document.createElement("span")
+            span.textContent = value
+            row.appendChild(span)
+        bar = document.createElement("div")
+        bar.className = "bar"
+        fill = document.createElement("i")
+        fill.style.width = "{}%".format(round(best * 100))
+        bar.appendChild(fill)
+        item.appendChild(row)
+        item.appendChild(bar)
+        box.appendChild(item)
+
+    # Log something only when it appears after being absent for 3 seconds
+    for label in groups:
+        if now - S.seen.get(label, -10000) > 3000:
+            log(("Human" if label == "person" else label) + " appeared")
+        S.seen[label] = now
+
+
+async def detect(now):
+    """Send the current frame to the model and show what it finds."""
+    session = S.session
+    try:
+        result = await window.engine.detect(video, now)
+    except Exception as error:
+        if session != S.session or not S.ready:
+            return
+        print("Detection error:", error)
+        S.next_run = window.performance.now() + 1000
+        if S.device == "GPU" and S.ready:       # some drivers fail only at run time
+            S.device = "CPU"
+            log("GPU failed, switching to CPU")
+            await load_model(S.model)
+        return
+    finally:
+        S.busy = False
+
+    # Ignore results that arrive after the camera or detection was switched off
+    if session != S.session or not S.detecting or not S.ready:
+        return
+
+    S.avg_ms = result.ms if not S.avg_ms else S.avg_ms * 0.9 + result.ms * 0.1
+    found = [(i[0], i[1], i[2], i[3], i[4], i[5]) for i in result.items if i[1] >= S.threshold]
+    draw(found)
+    S.frames += 1
+    el("badge").textContent = "● LIVE · {} detected".format(len(found))
+    el("badge").classList.remove("hidden")
+    if now - S.last_panel > 250:          # text panels refresh 4 times a second
+        S.last_panel = now
+        update_panel(found, now)
+
+
+def next_frame():
+    now = window.performance.now()
+    if (not S.stream or video.readyState < 2 or video.videoWidth == 0):
+        return
+    if canvas.width != video.videoWidth or canvas.height != video.videoHeight:
+        canvas.width = video.videoWidth
+        canvas.height = video.videoHeight
+    text("cRes", "{} × {}".format(video.videoWidth, video.videoHeight))
+    # One frame at a time, and only new frames
+    if (S.busy or not S.detecting or not S.ready
+            or video.currentTime == S.last_frame or now < S.next_run):
+        return
+    S.busy = True
+    S.last_frame = video.currentTime
+    asyncio.create_task(detect(now))
+
+
+def loop(timestamp=None):
+    try:
+        next_frame()
+    finally:
+        window.requestAnimationFrame(loop_proxy)
+
+
+loop_proxy = create_proxy(loop)
+
+
+# ---------- Desktop information ----------
+def browser_and_os():
+    agent = window.navigator.userAgent
+    browser = "Unknown"
+    for token, name in (("Edg/", "Edge"), ("OPR/", "Opera"), ("Firefox/", "Firefox"),
+                        ("Chrome/", "Chrome"), ("Version/", "Safari")):
+        if token in agent:
+            version = agent.split(token)[1].split(" ")[0].split(".")[0]
+            browser = name + " " + version
+            break
+    os_name = "Unknown"
+    for token, name in (("Windows", "Windows"), ("Android", "Android"), ("iPhone", "iOS"),
+                        ("Mac OS X", "macOS"), ("CrOS", "ChromeOS"), ("Linux", "Linux")):
+        if token in agent:
+            os_name = name
+            break
+    return browser, os_name
+
+
+def gpu_name():
+    gl = document.createElement("canvas").getContext("webgl")
+    if not gl:
+        return None
+    info = gl.getExtension("WEBGL_debug_renderer_info")
+    name = gl.getParameter(info.UNMASKED_RENDERER_WEBGL if info else gl.RENDERER)
+    # "ANGLE (Vendor, Model ..., API)" -> "Model"
+    if name.startswith("ANGLE (") and ", " in name:
+        name = name.split(", ")[1].split(" Direct3D")[0]
+    return name
+
+
+def static_info():
+    nav = window.navigator
+    browser, os_name = browser_and_os()
+    text("sOs", os_name)
+    text("sBrowser", browser)
+    text("sCpu", nav.hardwareConcurrency if has(nav, "hardwareConcurrency") else "Not exposed")
+    # Browsers deliberately round this value and cap it
+    text("sRam", "≈ {} GB or more".format(nav.deviceMemory) if has(nav, "deviceMemory") else "Not exposed")
+    gpu = gpu_name()
+    text("sGpu", gpu or "No WebGL")
+    el("sGpu").title = gpu or ""
+    # Software renderers are much slower than the CPU path
+    low = (gpu or "").lower()
+    if not gpu or "swiftshader" in low or "llvmpipe" in low or "software" in low or "basic render" in low:
+        S.device = "CPU"
+        S.model = "fast"
+
+
+def live_info():
+    screen = window.screen
+    text("clock", window.Date.new().toLocaleTimeString())
+    text("sScreen", "{} × {} @{}x".format(screen.width, screen.height, round(window.devicePixelRatio, 2)))
+    text("sWindow", "{} × {}".format(window.innerWidth, window.innerHeight))
+    network = "Online" if window.navigator.onLine else "Offline"
+    if has(window.navigator, "connection") and window.navigator.onLine:
+        network += " · " + window.navigator.connection.effectiveType.upper()
+    text("sNet", network)
+    if has(window.performance, "memory"):
+        text("sHeap", "{} MB".format(round(window.performance.memory.usedJSHeapSize / 1048576)))
+    else:
+        text("sHeap", "Not exposed")
+    if S.stream:
+        seconds = int((window.Date.now() - S.started_at) / 1000)
+        text("cUp", "{:02d}:{:02d}:{:02d}".format(seconds // 3600, seconds % 3600 // 60, seconds % 60))
+
+
+async def info_loop():
+    last = window.performance.now()
+    while True:
+        live_info()
+        await asyncio.sleep(1)
+        now = window.performance.now()
+        if S.stream and S.detecting:
+            text("nFps", round(S.frames * 1000 / (now - last)))
+            if S.avg_ms > 150 and S.model == "accurate":
+                el("selModel").title = "Detection is slow on this computer. Try the Fast model."
+                text("aiState", "Slow: try Fast model")
+        S.frames = 0
+        last = now
+
+
+async def battery_info():
+    if not has(window.navigator, "getBattery"):
+        text("sBattery", "Not exposed")
+        return
+    try:
+        battery = await window.navigator.getBattery()
+        while True:
+            text("sBattery", "{}%{}".format(round(battery.level * 100), " · charging" if battery.charging else ""))
+            await asyncio.sleep(30)
+    except Exception:
+        text("sBattery", "Not available")
+
+
+# ---------- Controls ----------
+def toggle_camera(event):
+    if S.stream:
+        stop_camera()
+    else:
+        asyncio.create_task(start_camera())
+
+
+def toggle_detection(event):
+    S.detecting = not S.detecting
+    button = el("btnDetect")
+    button.textContent = "Detection: On" if S.detecting else "Detection: Off"
+    button.classList.toggle("active", S.detecting)
+    button.setAttribute("aria-pressed", "true" if S.detecting else "false")
+    S.last_frame = -1
+    S.avg_ms = 0
+    clear_results()
+    refresh_controls()
+    log("Detection " + ("enabled" if S.detecting else "disabled"))
+
+
+def toggle_mirror(event):
+    S.mirror = not S.mirror
+    video.classList.toggle("mirror", S.mirror)
+    el("btnMirror").classList.toggle("active", S.mirror)
+    el("btnMirror").setAttribute("aria-pressed", "true" if S.mirror else "false")
+    S.last_frame = -1
+
+
+def change_confidence(event):
+    value = int(el("conf").value)
+    S.threshold = value / 100
+    text("confVal", "{}%".format(value))
+    if S.ready:
+        window.engine.setThreshold(S.threshold)
+
+
+def change_model(event):
+    asyncio.create_task(load_model(el("selModel").value))
+
+
+async def restart_camera():
+    stop_camera(False)
+    await start_camera()
+
+
+def change_camera(event):
+    if S.stream:
+        asyncio.create_task(restart_camera())
+
+
+def snapshot(event):
+    if not S.stream or video.videoWidth == 0:
+        return
+    shot = document.createElement("canvas")
+    shot.width, shot.height = video.videoWidth, video.videoHeight
+    shot_ctx = shot.getContext("2d")
+    shot_ctx.save()
+    if S.mirror:
+        shot_ctx.translate(shot.width, 0)
+        shot_ctx.scale(-1, 1)
+    shot_ctx.drawImage(video, 0, 0)
+    shot_ctx.restore()
+    if S.detecting and canvas.width == shot.width:
+        shot_ctx.drawImage(canvas, 0, 0)
+    shot.toBlob(save_blob, "image/png")
+
+
+def download_blob(blob):
+    if not blob:
+        log("Snapshot failed")
+        return
+    link = document.createElement("a")
+    link.download = "detection-{}.png".format(window.Date.now())
+    link.href = window.URL.createObjectURL(blob)
+    link.click()
+    window.URL.revokeObjectURL(link.href)
+    log("Snapshot saved")
+
+
+save_blob = create_proxy(download_blob)
+
+
+def listen(element_id, event_name, handler):
+    el(element_id).addEventListener(event_name, create_proxy(handler))
+
+
+async def main():
+    window.appReady = True
+    listen("btnCam", "click", toggle_camera)
+    listen("btnDetect", "click", toggle_detection)
+    listen("btnMirror", "click", toggle_mirror)
+    listen("btnShot", "click", snapshot)
+    listen("conf", "input", change_confidence)
+    listen("selModel", "change", change_model)
+    listen("selCam", "change", change_camera)
+
+    static_info()
+    el("selModel").value = S.model
+    asyncio.create_task(info_loop())
+    asyncio.create_task(battery_info())
+    refresh_controls()          # camera can be used while the model downloads
+    set_status("ai", "wait", "Loading model…")
+
+    window.requestAnimationFrame(loop_proxy)
+    await load_model(S.model)
+
+
+asyncio.create_task(main())
+</script>
+</body>
+</html>
